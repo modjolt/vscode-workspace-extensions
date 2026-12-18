@@ -3,7 +3,7 @@
 <!-- modjolt:generated start -->
 <img src="images/modjolt-mark.png" alt="ModJolt" width="160">
 
-**Official ModJolt mod.** Not endorsed by Microsoft or the VS Code project.
+**Official [ModJolt](https://github.com/modjolt/modjolt) mod.** ModJolt: you describe the feature you want in an app, Claude Code builds it, and ModJolt keeps it working when the app updates. Not endorsed by Microsoft or the VS Code project.
 
 ![The Extensions view with extensions.disabledInWorkspace naming the demo extension modjolt-test.alpha: Demo Linter is greyed out, off in this workspace, while Demo Formatter runs](images/ext-workspace.png)
 
