@@ -1,0 +1,212 @@
+diff --git a/src/vs/workbench/services/extensionManagement/browser/extensionEnablementService.ts b/src/vs/workbench/services/extensionManagement/browser/extensionEnablementService.ts
+index 94592fa2229f0d19d4ede9d36f98053f2f00cc04..98bf2a8bc666fa1a7d8b5af1934920fa83cc11f7 100644
+--- a/src/vs/workbench/services/extensionManagement/browser/extensionEnablementService.ts
++++ b/src/vs/workbench/services/extensionManagement/browser/extensionEnablementService.ts
+@@ -4,9 +4,11 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import { localize } from '../../../../nls.js';
++import { Registry } from '../../../../platform/registry/common/platform.js';
++import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
+ import { Event, Emitter } from '../../../../base/common/event.js';
+ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+-import { IExtensionManagementService, IExtensionIdentifier, IGlobalExtensionEnablementService, ENABLED_EXTENSIONS_STORAGE_PATH, DISABLED_EXTENSIONS_STORAGE_PATH, InstallOperation, IAllowedExtensionsService, MaliciousExtensionInfo } from '../../../../platform/extensionManagement/common/extensionManagement.js';
++import { IExtensionManagementService, IExtensionIdentifier, IGlobalExtensionEnablementService, ENABLED_EXTENSIONS_STORAGE_PATH, DISABLED_EXTENSIONS_STORAGE_PATH, InstallOperation, IAllowedExtensionsService, MaliciousExtensionInfo, EXTENSION_IDENTIFIER_PATTERN } from '../../../../platform/extensionManagement/common/extensionManagement.js';
+ import { IWorkbenchExtensionEnablementService, EnablementState, IExtensionManagementServerService, IWorkbenchExtensionManagementService, IExtensionManagementServer, ExtensionInstallLocation } from '../common/extensionManagement.js';
+ import { areSameExtensions, BetterMergeId, getExtensionDependencies, isMalicious } from '../../../../platform/extensionManagement/common/extensionManagementUtil.js';
+ import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
+@@ -43,6 +45,32 @@ const SOURCE = 'IWorkbenchExtensionEnablementService';
+ type WorkspaceType = { readonly virtual: boolean; readonly trusted: boolean };
+ 
+ const EXTENSION_UNIFICATION_SETTING = 'chat.extensionUnification.enabled';
++/** Workspace settings that turn extensions off or on in a workspace, in place of Disable (Workspace) and Enable (Workspace) */
++export const EXTENSIONS_DISABLED_IN_WORKSPACE_SETTING = 'extensions.disabledInWorkspace';
++export const EXTENSIONS_ENABLED_IN_WORKSPACE_SETTING = 'extensions.enabledInWorkspace';
++// Registered with the service, so that they are known before the service reads them for the first time
++Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
++	id: 'extensions',
++	order: 30,
++	title: localize('extensionsConfigurationTitle', "Extensions"),
++	type: 'object',
++	properties: {
++		[EXTENSIONS_DISABLED_IN_WORKSPACE_SETTING]: {
++			type: 'array',
++			items: { type: 'string', pattern: EXTENSION_IDENTIFIER_PATTERN, patternErrorMessage: localize('extensionsDisabledInWorkspaceId', "Use the extension's id, publisher.name, for example ms-python.python.") },
++			markdownDescription: localize('extensionsDisabledInWorkspace', "Extensions that are turned off in this workspace, by id, for example `ms-python.python`. The same as Disable (Workspace) in the Extensions view, written down in the workspace's settings so that it can be shared. Only the workspace's own settings count, and only when the workspace is trusted."),
++			default: [],
++			scope: ConfigurationScope.WINDOW,
++		},
++		[EXTENSIONS_ENABLED_IN_WORKSPACE_SETTING]: {
++			type: 'array',
++			items: { type: 'string', pattern: EXTENSION_IDENTIFIER_PATTERN, patternErrorMessage: localize('extensionsEnabledInWorkspaceId', "Use the extension's id, publisher.name, for example ms-python.python.") },
++			markdownDescription: localize('extensionsEnabledInWorkspace', "Extensions that are turned on in this workspace even when they are disabled everywhere else, by id. The same as Enable (Workspace) in the Extensions view. Only the workspace's own settings count, and only when the workspace is trusted. An extension in both lists is turned off."),
++			default: [],
++			scope: ConfigurationScope.WINDOW,
++		},
++	}
++});
+ const MALICIOUS_EXTENSIONS_STORAGE_KEY = 'extensionsEnablement/malicious';
+ 
+ export class ExtensionEnablementService extends Disposable implements IWorkbenchExtensionEnablementService {
+@@ -99,6 +127,7 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
+ 			if (!isDisposed) {
+ 				uninstallDisposable.dispose();
+ 				this._onDidChangeExtensions([], [], false);
++				this._onDidChangeWorkspaceEnablementSettings(false);
+ 				this._register(this.extensionsManager.onDidChangeExtensions(({ added, removed, isProfileSwitch }) => this._onDidChangeExtensions(added, removed, isProfileSwitch)));
+ 				this.loopCheckForMaliciousExtensions();
+ 			}
+@@ -124,6 +153,9 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
+ 			this._extensionUnificationEnabled = this.configurationService.getValue<boolean>(EXTENSION_UNIFICATION_SETTING);
+ 		}
+ 		this._register(this.configurationService.onDidChangeConfiguration(e => {
++			// Every change: the workspace's value can also become readable with a change of other settings, while the window
++			// starts. Only a real change of an extension's state is announced.
++			this._onDidChangeWorkspaceEnablementSettings();
+ 			if (e.affectsConfiguration(EXTENSION_UNIFICATION_SETTING)) {
+ 				const extensionUnificationEnabled = this.configurationService.getValue<boolean>(EXTENSION_UNIFICATION_SETTING);
+ 				if (!extensionUnificationEnabled) {
+@@ -268,6 +300,10 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
+ 			throw new Error(localize('cannot disable settings sync auth extension', "Cannot change enablement of {0} extension because Settings Sync depends on it.", extension.manifest.displayName || extension.identifier.id));
+ 		}
+ 
++		if (this._getWorkspaceSettingsEnablementState(extension.identifier, this.workspaceTrustManagementService.isWorkspaceTrusted()) !== undefined) {
++			throw new Error(localize('cannot change enablement workspace settings', "Cannot change enablement of {0} extension because the workspace settings `{1}` or `{2}` decide it.", extension.manifest.displayName || extension.identifier.id, EXTENSIONS_DISABLED_IN_WORKSPACE_SETTING, EXTENSIONS_ENABLED_IN_WORKSPACE_SETTING));
++		}
++
+ 		if (this._isEnabledInEnv(extension)) {
+ 			throw new Error(localize('cannot change enablement environment', "Cannot change enablement of {0} extension because it is enabled in environment", extension.manifest.displayName || extension.identifier.id));
+ 		}
+@@ -414,7 +450,7 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
+ 
+ 	private _setUserEnablementState(extension: IExtension, newState: EnablementState): Promise<boolean> {
+ 
+-		const currentState = this._getUserEnablementState(extension.identifier);
++		const currentState = this._getStoredEnablementState(extension.identifier);
+ 
+ 		if (currentState === newState) {
+ 			return Promise.resolve(false);
+@@ -465,7 +501,7 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
+ 			this.ensureChatExtensionInitialDisabledState();
+ 		}
+ 
+-		enablementState = this._getUserEnablementState(extension.identifier);
++		enablementState = this._getUserEnablementState(extension.identifier, workspaceType.trusted);
+ 		const isEnabled = this.isEnabledEnablementState(enablementState);
+ 
+ 		if (isMalicious(extension.identifier, this.getMaliciousExtensionsForCheck())) {
+@@ -647,7 +683,55 @@ export class ExtensionEnablementService extends Disposable implements IWorkbench
+ 		return false;
+ 	}
+ 
+-	private _getUserEnablementState(identifier: IExtensionIdentifier): EnablementState {
++	private _getUserEnablementState(identifier: IExtensionIdentifier, trusted: boolean): EnablementState {
++		return this._getWorkspaceSettingsEnablementState(identifier, trusted) ?? this._getStoredEnablementState(identifier);
++	}
++
++	/**
++	 * The state that the workspace settings `extensions.disabledInWorkspace` and `extensions.enabledInWorkspace` give an
++	 * extension, if they name it. Only the workspace's own settings count, and only in a trusted workspace, so a folder
++	 * that is not trusted cannot turn extensions on or off. When both name it, it is disabled.
++	 */
++	private _getWorkspaceSettingsEnablementState(identifier: IExtensionIdentifier, trusted: boolean): EnablementState | undefined {
++		if (!this.hasWorkspace || !trusted) {
++			return undefined;
++		}
++		const names = (setting: string): string[] => {
++			const inspected = this.configurationService.inspect<unknown>(setting);
++			const value = inspected.workspaceValue ?? inspected.workspaceFolderValue;
++			return Array.isArray(value) ? value.filter(isString) : [];
++		};
++		if (names(EXTENSIONS_DISABLED_IN_WORKSPACE_SETTING).some(id => areSameExtensions({ id }, identifier))) {
++			return EnablementState.DisabledWorkspace;
++		}
++		if (names(EXTENSIONS_ENABLED_IN_WORKSPACE_SETTING).some(id => areSameExtensions({ id }, identifier))) {
++			return EnablementState.EnabledWorkspace;
++		}
++		return undefined;
++	}
++
++	private _workspaceSettingsEnablementStates: Map<string, EnablementState | undefined> | undefined;
++
++	private async _onDidChangeWorkspaceEnablementSettings(fire = true): Promise<void> {
++		await this.extensionsManager.whenInitialized();
++		const trusted = this.workspaceTrustManagementService.isWorkspaceTrusted();
++		const changed: IExtension[] = [];
++		const states = new Map<string, EnablementState | undefined>();
++		for (const extension of this.extensionsManager.extensions) {
++			const key = extension.identifier.id.toLowerCase();
++			const state = this._getWorkspaceSettingsEnablementState(extension.identifier, trusted);
++			states.set(key, state);
++			if (state !== this._workspaceSettingsEnablementStates?.get(key) && (state !== undefined || this._workspaceSettingsEnablementStates?.get(key) !== undefined)) {
++				changed.push(extension);
++			}
++		}
++		this._workspaceSettingsEnablementStates = states;
++		if (fire && changed.length) {
++			this._onEnablementChanged.fire(this._withDependents(changed));
++		}
++	}
++
++	private _getStoredEnablementState(identifier: IExtensionIdentifier): EnablementState {
+ 		if (this.hasWorkspace) {
+ 			if (this._getWorkspaceEnabledExtensions().filter(e => areSameExtensions(e, identifier))[0]) {
+ 				return EnablementState.EnabledWorkspace;
+diff --git a/src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts b/src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts
+index 9312af7ae72145fa3b1b04a82c8c2aaf380819d7..984d5957b5e7ad513fd47b7485f202d1ff52da98 100644
+--- a/src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts
++++ b/src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts
+@@ -757,6 +757,53 @@ suite('ExtensionEnablementService Test', () => {
+ 		assert.deepStrictEqual(testObject.getEnablementState(extension), EnablementState.EnabledGlobally);
+ 	});
+ 
++	function stubWorkspaceSettings(settings: Record<string, string[]>): void {
++		const configurationService = instantiationService.get(IConfigurationService) as TestConfigurationService;
++		const inspect = configurationService.inspect.bind(configurationService);
++		configurationService.inspect = <T>(key: string) => (Object.hasOwn(settings, key) ? { ...inspect<T>(key), workspaceValue: settings[key] as T } : inspect<T>(key)) as ReturnType<typeof inspect<T>>;
++	}
++
++	test('test extensions.disabledInWorkspace disables an extension in the workspace', () => {
++		stubWorkspaceSettings({ 'extensions.disabledInWorkspace': ['pub.a'] });
++		testObject = disposableStore.add(new TestExtensionEnablementService(instantiationService));
++		assert.strictEqual(testObject.getEnablementState(aLocalExtension('pub.a')), EnablementState.DisabledWorkspace);
++		assert.strictEqual(testObject.getEnablementState(aLocalExtension('pub.b')), EnablementState.EnabledGlobally);
++	});
++
++	test('test extensions.enabledInWorkspace enables a globally disabled extension in the workspace', async () => {
++		await testObject.setEnablement([aLocalExtension('pub.a')], EnablementState.DisabledGlobally);
++		stubWorkspaceSettings({ 'extensions.enabledInWorkspace': ['PUB.A'] });
++		testObject = disposableStore.add(new TestExtensionEnablementService(instantiationService));
++		assert.strictEqual(testObject.getEnablementState(aLocalExtension('pub.a')), EnablementState.EnabledWorkspace);
++	});
++
++	test('test an extension in both workspace settings is disabled', () => {
++		stubWorkspaceSettings({ 'extensions.disabledInWorkspace': ['pub.a'], 'extensions.enabledInWorkspace': ['pub.a'] });
++		testObject = disposableStore.add(new TestExtensionEnablementService(instantiationService));
++		assert.strictEqual(testObject.getEnablementState(aLocalExtension('pub.a')), EnablementState.DisabledWorkspace);
++	});
++
++	test('test workspace settings decide the enablement, so it cannot be changed', () => {
++		stubWorkspaceSettings({ 'extensions.disabledInWorkspace': ['pub.a'] });
++		testObject = disposableStore.add(new TestExtensionEnablementService(instantiationService));
++		assert.ok(!testObject.canChangeEnablement(aLocalExtension('pub.a')));
++		assert.ok(testObject.canChangeEnablement(aLocalExtension('pub.b')));
++	});
++
++	test('test workspace settings are ignored in an untrusted workspace', () => {
++		stubWorkspaceSettings({ 'extensions.disabledInWorkspace': ['pub.a'] });
++		instantiationService.stub(IWorkspaceTrustManagementService, <Partial<IWorkspaceTrustManagementService>>{ isWorkspaceTrusted() { return false; } });
++		testObject = disposableStore.add(new TestExtensionEnablementService(instantiationService));
++		assert.strictEqual(testObject.getEnablementState(aLocalExtension('pub.a')), EnablementState.EnabledGlobally);
++	});
++
++	test('test user settings for the workspace lists are ignored', () => {
++		const configurationService = instantiationService.get(IConfigurationService) as TestConfigurationService;
++		configurationService.setUserConfiguration('extensions.disabledInWorkspace', ['pub.a']);
++		testObject = disposableStore.add(new TestExtensionEnablementService(instantiationService));
++		assert.strictEqual(testObject.getEnablementState(aLocalExtension('pub.a')), EnablementState.EnabledGlobally);
++	});
++
+ 	test('test extension does not support untrusted workspaces is disabled in untrusted workspace', () => {
+ 		const extension = aLocalExtension2('pub.a', { main: 'main.js', capabilities: { untrustedWorkspaces: { supported: false, description: 'hello' } } });
+ 		instantiationService.stub(IWorkspaceTrustManagementService, <Partial<IWorkspaceTrustManagementService>>{ isWorkspaceTrusted() { return false; } });

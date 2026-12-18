@@ -1,0 +1,16 @@
+{
+  "note": "Selected by the author for this page. A selection is not an approval: publishing needs the person's own approval of the exact plan, in their own terminal.",
+  "approved": [
+    {
+      "file": "evidence/ext-workspace.png",
+      "alt": "The Extensions view with extensions.disabledInWorkspace set: Demo Linter is greyed out, off in this workspace, and Demo Formatter runs",
+      "approved": true,
+      "size": 171967,
+      "sha256": "07a63d460ec1595982ec1f464e38115ae5ff070097c35b7fb88ddd5f0d26cf67",
+      "record": {
+        "content": "a650652e1c09bb9f7cf2051addb3429f13ad06a3b02d0f8f76c18d2644842a47",
+        "date": "2026-12-18"
+      }
+    }
+  ]
+}

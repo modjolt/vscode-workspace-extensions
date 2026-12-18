@@ -1,0 +1,118 @@
+{
+  "apexMod": 2,
+  "minEngine": "0.1.0",
+  "madeWith": "0.4.0-rc.6",
+  "id": "ext-workspace",
+  "title": "Turn extensions on or off per workspace from the workspace settings:…",
+  "app": "microsoft/vscode",
+  "upstream": "https://github.com/microsoft/vscode",
+  "base": {
+    "ref": "1.151.0",
+    "sha": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97"
+  },
+  "requires": [],
+  "checks": [
+    {
+      "name": "disable",
+      "run": "node \"$MODJOLT_CHECKS/ext-workspace.mjs\" disable",
+      "timeout": 300
+    },
+    {
+      "name": "enable",
+      "run": "node \"$MODJOLT_CHECKS/ext-workspace.mjs\" enable",
+      "timeout": 300
+    },
+    {
+      "name": "stock-unchanged",
+      "run": "node \"$MODJOLT_CHECKS/ext-workspace.mjs\" stock",
+      "timeout": 300
+    },
+    {
+      "name": "untrusted-unchanged",
+      "run": "node \"$MODJOLT_CHECKS/ext-workspace.mjs\" untrusted",
+      "timeout": 300
+    }
+  ],
+  "files": [
+    "src/vs/workbench/services/extensionManagement/browser/extensionEnablementService.ts",
+    "src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts"
+  ],
+  "guards": [
+    "stock-unchanged",
+    "untrusted-unchanged"
+  ],
+  "evidence": {
+    "state": "verified",
+    "proven": [
+      "disable",
+      "enable"
+    ],
+    "guards": [
+      "stock-unchanged",
+      "untrusted-unchanged"
+    ],
+    "on": {
+      "version": "1.151.0",
+      "commit": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97",
+      "os": "darwin-arm64",
+      "osVersion": "27.3",
+      "node": "24.22.3",
+      "date": "2026-12-18"
+    },
+    "record": {
+      "status": "verified",
+      "state": "verified",
+      "ref": "1.151.0",
+      "commit": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97",
+      "content": "a650652e1c09bb9f7cf2051addb3429f13ad06a3b02d0f8f76c18d2644842a47",
+      "refKind": "tag",
+      "env": {
+        "os": "darwin",
+        "arch": "arm64",
+        "where": "host",
+        "osVersion": "27.3"
+      },
+      "checks": [
+        {
+          "name": "disable",
+          "role": "proof",
+          "result": "pass"
+        },
+        {
+          "name": "enable",
+          "role": "proof",
+          "result": "pass"
+        },
+        {
+          "name": "stock-unchanged",
+          "role": "guard",
+          "result": "pass"
+        },
+        {
+          "name": "untrusted-unchanged",
+          "role": "guard",
+          "result": "pass"
+        }
+      ],
+      "date": "2026-12-18",
+      "exact": true
+    }
+  },
+  "setup": {
+    "install": "mkdir -p .build/bin && corepack enable --install-directory .build/bin pnpm && PATH=\"$PWD/.build/bin:$PATH\" pnpm install --frozen-lockfile",
+    "test": "npm test",
+    "hints": [],
+    "build": "mkdir -p .build/bin && corepack enable --install-directory .build/bin pnpm && PATH=\"$PWD/.build/bin:$PATH\" node build/next/build-fast.ts"
+  },
+  "hash": "a650652e1c09bb9f7cf2051addb3429f13ad06a3b02d0f8f76c18d2644842a47",
+  "listing": {
+    "description": "Turn extensions on or off per workspace from the workspace settings:…, for microsoft/vscode 1.151.0. Community mod. Not reviewed by ModJolt. Runs on macOS. Linux not recorded.",
+    "topics": [
+      "vibe-modding",
+      "modjolt-mod",
+      "vscode-mod",
+      "vscode",
+      "javascript"
+    ]
+  }
+}
